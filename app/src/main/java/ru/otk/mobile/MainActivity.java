@@ -15,11 +15,11 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -29,7 +29,6 @@ import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
 import com.googlecode.tesseract.android.TessBaseAPI;
-
 import org.json.JSONObject;
 
 import java.io.File;
@@ -38,6 +37,7 @@ import java.io.InputStream;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
     private WebView webView;
@@ -136,12 +136,12 @@ public class MainActivity extends AppCompatActivity {
         if (s == null) return 0;
         String u = s.toUpperCase(Locale.ROOT);
         int score = Math.min(s.length(), 400);
-        if (u.matches("(?s).*\b\d{8,14}\b.*")) score += 250;
+        if (Pattern.compile("[0-9]{8,14}").matcher(u).find()) score += 250;
         if (u.contains("SAP")) score += 150;
         if (u.contains("HLP") || u.contains("HVLP")) score += 180;
         if (u.contains("NET") || u.contains("НЕТТО")) score += 150;
         if (u.contains("ПАРТ") || u.contains("BATCH")) score += 150;
-        if (u.matches("(?s).*\b[0-3]?\d[./-][01]?\d[./-]20\d{2}\b.*")) score += 180;
+        if (Pattern.compile("[0-3]?[0-9][./-][01]?[0-9][./-]20[0-9]{2}").matcher(u).find()) score += 180;
         return score;
     }
 
@@ -157,7 +157,6 @@ public class MainActivity extends AppCompatActivity {
                     if (bmp==null) throw new IllegalArgumentException("Не удалось декодировать изображение");
                     int max=Math.max(bmp.getWidth(),bmp.getHeight());
                     if(max>2600){ float k=2600f/max; bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true); }
-
                     api=new TessBaseAPI();
                     if(!api.init(getFilesDir().getAbsolutePath(),"rus+eng")) throw new IllegalStateException("Tesseract не инициализирован");
 
@@ -168,10 +167,9 @@ public class MainActivity extends AppCompatActivity {
                         int sc = scoreText(t);
                         if(sc>bestScore){ bestScore=sc; best=t; bestBmp=v; }
                     }
-
                     String block = recognizePass(api,bestBmp,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
-                    if(scoreText(block)>bestScore){ best=block; bestScore=scoreText(block); }
-
+                    int blockScore=scoreText(block);
+                    if(blockScore>bestScore){ best=block; bestScore=blockScore; }
                     int y=(int)(bestBmp.getHeight()*0.50); int h=bestBmp.getHeight()-y; String bottom="";
                     if(h>50){
                         Bitmap crop=Bitmap.createBitmap(bestBmp,0,y,bestBmp.getWidth(),h);
