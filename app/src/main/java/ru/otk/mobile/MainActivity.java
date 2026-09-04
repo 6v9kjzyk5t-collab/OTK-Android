@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -34,6 +35,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -78,7 +80,9 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
-                fileCallback = callback; launchImageChooser(); return true;
+                fileCallback = callback;
+                launchImageChooser();
+                return true;
             }
         });
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
@@ -87,15 +91,19 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void launchImageChooser() {
-        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT); gallery.addCategory(Intent.CATEGORY_OPENABLE); gallery.setType("image/*");
+        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
+        gallery.addCategory(Intent.CATEGORY_OPENABLE);
+        gallery.setType("image/*");
         Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
         File dir = new File(getCacheDir(), "camera"); dir.mkdirs();
         File photo = new File(dir, "label_" + System.currentTimeMillis() + ".jpg");
         cameraUri = FileProvider.getUriForFile(this, getPackageName()+".fileprovider", photo);
         camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
         camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        Intent chooser = Intent.createChooser(gallery, "Фото этикетки"); chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
-        try { chooserLauncher.launch(chooser); } catch (ActivityNotFoundException e) { fileCallback.onReceiveValue(null); fileCallback=null; }
+        Intent chooser = Intent.createChooser(gallery, "Фото этикетки");
+        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+        try { chooserLauncher.launch(chooser); }
+        catch (ActivityNotFoundException e) { fileCallback.onReceiveValue(null); fileCallback=null; }
     }
 
     private void ensureTessData() {
@@ -111,23 +119,68 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception e) { throw new RuntimeException("Не удалось подготовить OCR: "+asset,e); }
     }
 
+    private Bitmap rotate(Bitmap src, float deg) {
+        if (deg == 0) return src;
+        Matrix m = new Matrix(); m.postRotate(deg);
+        return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+    }
+
+    private String recognizePass(TessBaseAPI api, Bitmap bmp, int psm) {
+        api.setPageSegMode(psm);
+        api.setImage(bmp);
+        String s = api.getUTF8Text();
+        return s == null ? "" : s;
+    }
+
+    private int scoreText(String s) {
+        if (s == null) return 0;
+        String u = s.toUpperCase(Locale.ROOT);
+        int score = Math.min(s.length(), 400);
+        if (u.matches("(?s).*\b\d{8,14}\b.*")) score += 250;
+        if (u.contains("SAP")) score += 150;
+        if (u.contains("HLP") || u.contains("HVLP")) score += 180;
+        if (u.contains("NET") || u.contains("НЕТТО")) score += 150;
+        if (u.contains("ПАРТ") || u.contains("BATCH")) score += 150;
+        if (u.matches("(?s).*\b[0-3]?\d[./-][01]?\d[./-]20\d{2}\b.*")) score += 180;
+        return score;
+    }
+
     private final class OcrBridge {
         @JavascriptInterface public void recognize(String id, String dataUrl) {
             ocrExecutor.submit(() -> {
                 boolean ok=false; String payload; TessBaseAPI api=null;
                 try {
-                    int comma=dataUrl.indexOf(','); String b64=comma>=0?dataUrl.substring(comma+1):dataUrl;
+                    int comma=dataUrl.indexOf(',');
+                    String b64=comma>=0?dataUrl.substring(comma+1):dataUrl;
                     byte[] bytes=Base64.decode(b64, Base64.DEFAULT);
                     Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
                     if (bmp==null) throw new IllegalArgumentException("Не удалось декодировать изображение");
                     int max=Math.max(bmp.getWidth(),bmp.getHeight());
                     if(max>2600){ float k=2600f/max; bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true); }
+
                     api=new TessBaseAPI();
                     if(!api.init(getFilesDir().getAbsolutePath(),"rus+eng")) throw new IllegalStateException("Tesseract не инициализирован");
-                    api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO); api.setImage(bmp);
-                    String full=api.getUTF8Text(); int y=(int)(bmp.getHeight()*0.55); int h=bmp.getHeight()-y; String bottom="";
-                    if(h>50){ Bitmap crop=Bitmap.createBitmap(bmp,0,y,bmp.getWidth(),h); api.setImage(crop); bottom=api.getUTF8Text(); crop.recycle(); }
-                    payload=(full==null?"":full)+"\n--- LOWER LABEL ---\n"+(bottom==null?"":bottom); ok=true;
+
+                    Bitmap[] variants = new Bitmap[]{bmp, rotate(bmp,90), rotate(bmp,270)};
+                    String best=""; Bitmap bestBmp=bmp; int bestScore=-1;
+                    for(Bitmap v: variants){
+                        String t = recognizePass(api,v,TessBaseAPI.PageSegMode.PSM_AUTO);
+                        int sc = scoreText(t);
+                        if(sc>bestScore){ bestScore=sc; best=t; bestBmp=v; }
+                    }
+
+                    String block = recognizePass(api,bestBmp,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
+                    if(scoreText(block)>bestScore){ best=block; bestScore=scoreText(block); }
+
+                    int y=(int)(bestBmp.getHeight()*0.50); int h=bestBmp.getHeight()-y; String bottom="";
+                    if(h>50){
+                        Bitmap crop=Bitmap.createBitmap(bestBmp,0,y,bestBmp.getWidth(),h);
+                        bottom=recognizePass(api,crop,TessBaseAPI.PageSegMode.PSM_AUTO);
+                        crop.recycle();
+                    }
+                    payload=best+"\n--- LOWER LABEL ---\n"+bottom+"\n--- OCR SCORE ---\n"+bestScore;
+                    ok=true;
+                    for(Bitmap v: variants) if(v!=bmp && v!=bestBmp && !v.isRecycled()) v.recycle();
                 } catch(Exception e){ payload=e.getMessage()==null?e.toString():e.getMessage(); }
                 finally { if(api!=null) api.recycle(); }
                 final boolean fOk=ok; final String fPayload=payload;
