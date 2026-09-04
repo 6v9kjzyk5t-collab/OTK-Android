@@ -139,7 +139,9 @@ public class MainActivity extends AppCompatActivity {
         if (Pattern.compile("[0-9]{8,14}").matcher(u).find()) score += 250;
         if (u.contains("SAP")) score += 150;
         if (u.contains("HLP") || u.contains("HVLP")) score += 180;
-        if (u.contains("NET") || u.contains("НЕТТО")) score += 150;
+        if (u.contains("NET") || u.contains("НЕТТО")) score += 220;
+        if (u.contains("GROSS") || u.contains("БРУТТО")) score += 80;
+        if (u.contains("VOL") || u.contains("ОБЪЕМ")) score += 80;
         if (u.contains("ПАРТ") || u.contains("BATCH")) score += 150;
         if (Pattern.compile("[0-3]?[0-9][./-][01]?[0-9][./-]20[0-9]{2}").matcher(u).find()) score += 180;
         return score;
@@ -156,7 +158,10 @@ public class MainActivity extends AppCompatActivity {
                     Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
                     if (bmp==null) throw new IllegalArgumentException("Не удалось декодировать изображение");
                     int max=Math.max(bmp.getWidth(),bmp.getHeight());
-                    if(max>2600){ float k=2600f/max; bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true); }
+                    if(max>2600){
+                        float k=2600f/max;
+                        bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true);
+                    }
                     api=new TessBaseAPI();
                     if(!api.init(getFilesDir().getAbsolutePath(),"rus+eng")) throw new IllegalStateException("Tesseract не инициализирован");
 
@@ -167,16 +172,38 @@ public class MainActivity extends AppCompatActivity {
                         int sc = scoreText(t);
                         if(sc>bestScore){ bestScore=sc; best=t; bestBmp=v; }
                     }
+
                     String block = recognizePass(api,bestBmp,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
                     int blockScore=scoreText(block);
                     if(blockScore>bestScore){ best=block; bestScore=blockScore; }
-                    int y=(int)(bestBmp.getHeight()*0.50); int h=bestBmp.getHeight()-y; String bottom="";
-                    if(h>50){
-                        Bitmap crop=Bitmap.createBitmap(bestBmp,0,y,bestBmp.getWidth(),h);
-                        bottom=recognizePass(api,crop,TessBaseAPI.PageSegMode.PSM_AUTO);
-                        crop.recycle();
+
+                    // Нижняя треть этикетки: партия, дата, Gross/Net/Vol находятся здесь на реальных образцах.
+                    int stripY=(int)(bestBmp.getHeight()*0.68);
+                    int stripH=bestBmp.getHeight()-stripY;
+                    String bottomAuto="";
+                    String bottomBlock="";
+                    String bottomRight="";
+                    if(stripH>50){
+                        Bitmap strip=Bitmap.createBitmap(bestBmp,0,stripY,bestBmp.getWidth(),stripH);
+                        bottomAuto=recognizePass(api,strip,TessBaseAPI.PageSegMode.PSM_AUTO);
+                        bottomBlock=recognizePass(api,strip,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
+
+                        // На образцах Gross / Net / Vol расположены справа в нижней строке.
+                        int rightX=(int)(strip.getWidth()*0.42);
+                        int rightW=strip.getWidth()-rightX;
+                        if(rightW>50){
+                            Bitmap right=Bitmap.createBitmap(strip,rightX,0,rightW,strip.getHeight());
+                            bottomRight=recognizePass(api,right,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
+                            right.recycle();
+                        }
+                        strip.recycle();
                     }
-                    payload=best+"\n--- LOWER LABEL ---\n"+bottom+"\n--- OCR SCORE ---\n"+bestScore;
+
+                    payload=best+
+                            "\n--- BOTTOM AUTO ---\n"+bottomAuto+
+                            "\n--- BOTTOM BLOCK ---\n"+bottomBlock+
+                            "\n--- BOTTOM RIGHT WEIGHT ---\n"+bottomRight+
+                            "\n--- OCR SCORE ---\n"+bestScore;
                     ok=true;
                     for(Bitmap v: variants) if(v!=bmp && v!=bestBmp && !v.isRecycled()) v.recycle();
                 } catch(Exception e){ payload=e.getMessage()==null?e.toString():e.getMessage(); }
