@@ -177,7 +177,6 @@ public class MainActivity extends AppCompatActivity {
                     int blockScore=scoreText(block);
                     if(blockScore>bestScore){ best=block; bestScore=blockScore; }
 
-                    // Нижняя треть этикетки: партия, дата, Gross/Net/Vol находятся здесь на реальных образцах.
                     int stripY=(int)(bestBmp.getHeight()*0.68);
                     int stripH=bestBmp.getHeight()-stripY;
                     String bottomAuto="";
@@ -187,8 +186,6 @@ public class MainActivity extends AppCompatActivity {
                         Bitmap strip=Bitmap.createBitmap(bestBmp,0,stripY,bestBmp.getWidth(),stripH);
                         bottomAuto=recognizePass(api,strip,TessBaseAPI.PageSegMode.PSM_AUTO);
                         bottomBlock=recognizePass(api,strip,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
-
-                        // На образцах Gross / Net / Vol расположены справа в нижней строке.
                         int rightX=(int)(strip.getWidth()*0.42);
                         int rightW=strip.getWidth()-rightX;
                         if(rightW>50){
@@ -199,10 +196,20 @@ public class MainActivity extends AppCompatActivity {
                         strip.recycle();
                     }
 
+                    // Отдельный проход только по цифрам. Нужен прежде всего для SAP на паллетной этикетке.
+                    String digitsOnly="";
+                    try {
+                        api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "0123456789");
+                        digitsOnly=recognizePass(api,bestBmp,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+                    } finally {
+                        api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "");
+                    }
+
                     payload=best+
                             "\n--- BOTTOM AUTO ---\n"+bottomAuto+
                             "\n--- BOTTOM BLOCK ---\n"+bottomBlock+
                             "\n--- BOTTOM RIGHT WEIGHT ---\n"+bottomRight+
+                            "\n--- DIGITS ONLY ---\n"+digitsOnly+
                             "\n--- OCR SCORE ---\n"+bestScore;
                     ok=true;
                     for(Bitmap v: variants) if(v!=bmp && v!=bestBmp && !v.isRecycled()) v.recycle();
