@@ -1,0 +1,167 @@
+package ru.otk.mobile;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.webkit.WebViewAssetLoader;
+
+import com.googlecode.tesseract.android.TessBaseAPI;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends AppCompatActivity {
+    private WebView webView;
+    private ValueCallback<Uri[]> fileCallback;
+    private Uri cameraUri;
+    private final ExecutorService ocrExecutor = Executors.newSingleThreadExecutor();
+
+    private final ActivityResultLauncher<Intent> chooserLauncher = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (fileCallback == null) return;
+                Uri[] out = null;
+                if (result.getResultCode() == Activity.RESULT_OK) {
+                    Intent data = result.getData();
+                    if (data == null || data.getData() == null) {
+                        if (cameraUri != null) out = new Uri[]{cameraUri};
+                    } else {
+                        out = new Uri[]{data.getData()};
+                    }
+                }
+                fileCallback.onReceiveValue(out);
+                fileCallback = null;
+            });
+
+    @Override protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        ensureTessData();
+        webView = findViewById(R.id.webview);
+        WebSettings ws = webView.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(true);
+        webView.addJavascriptInterface(new OcrBridge(), "AndroidOCR");
+        WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+        });
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                launchImageChooser();
+                return true;
+            }
+        });
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, 100);
+        }
+        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+    }
+
+    private void launchImageChooser() {
+        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
+        gallery.addCategory(Intent.CATEGORY_OPENABLE);
+        gallery.setType("image/*");
+        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        File dir = new File(getCacheDir(), "camera"); dir.mkdirs();
+        File photo = new File(dir, "label_" + System.currentTimeMillis() + ".jpg");
+        cameraUri = FileProvider.getUriForFile(this, getPackageName()+".fileprovider", photo);
+        camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+        camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(gallery, "Фото этикетки");
+        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+        try { chooserLauncher.launch(chooser); }
+        catch (ActivityNotFoundException e) { fileCallback.onReceiveValue(null); fileCallback=null; }
+    }
+
+    private void ensureTessData() {
+        File tess = new File(getFilesDir(), "tessdata"); tess.mkdirs();
+        copyAsset("tessdata/eng.traineddata", new File(tess, "eng.traineddata"));
+        copyAsset("tessdata/rus.traineddata", new File(tess, "rus.traineddata"));
+    }
+
+    private void copyAsset(String asset, File dest) {
+        if (dest.exists() && dest.length() > 100000) return;
+        try (InputStream in=getAssets().open(asset); FileOutputStream out=new FileOutputStream(dest)) {
+            byte[] buf=new byte[65536]; int n; while((n=in.read(buf))>0) out.write(buf,0,n);
+        } catch (Exception e) { throw new RuntimeException("Не удалось подготовить OCR: "+asset,e); }
+    }
+
+    private final class OcrBridge {
+        @JavascriptInterface public void recognize(String id, String dataUrl) {
+            ocrExecutor.submit(() -> {
+                boolean ok=false; String payload;
+                try {
+                    int comma=dataUrl.indexOf(',');
+                    String b64=comma>=0?dataUrl.substring(comma+1):dataUrl;
+                    byte[] bytes=Base64.decode(b64, Base64.DEFAULT);
+                    Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
+                    if (bmp==null) throw new IllegalArgumentException("Не удалось декодировать изображение");
+                    int max=Math.max(bmp.getWidth(),bmp.getHeight());
+                    if(max>2600){ float k=2600f/max; bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true); }
+                    TessBaseAPI api=new TessBaseAPI();
+                    if(!api.init(getFilesDir().getAbsolutePath(),"rus+eng")) throw new IllegalStateException("Tesseract не инициализирован");
+                    api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
+                    api.setImage(bmp);
+                    String full=api.getUTF8Text();
+                    int y=(int)(bmp.getHeight()*0.55); int h=bmp.getHeight()-y;
+                    String bottom="";
+                    if(h>50){ Bitmap crop=Bitmap.createBitmap(bmp,0,y,bmp.getWidth(),h); api.setImage(crop); bottom=api.getUTF8Text(); crop.recycle(); }
+                    api.end();
+                    payload=(full==null?"":full)+"\n--- LOWER LABEL ---\n"+(bottom==null?"":bottom);
+                    ok=true;
+                } catch(Exception e){ payload=e.getMessage()==null?e.toString():e.getMessage(); }
+                final boolean fOk=ok; final String fPayload=payload;
+                runOnUiThread(() -> {
+                    String js="window.onNativeOcrResult("+JSONObject.quote(id)+","+(fOk?"true":"false")+","+JSONObject.quote(fPayload)+")";
+                    webView.evaluateJavascript(js,null);
+                });
+            });
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if(webView!=null && webView.canGoBack()) webView.goBack(); else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        ocrExecutor.shutdownNow();
+        if(webView!=null) webView.destroy();
+        super.onDestroy();
+    }
+}
