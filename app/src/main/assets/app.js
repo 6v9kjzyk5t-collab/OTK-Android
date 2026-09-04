@@ -5,57 +5,83 @@ const digits=s=>norm(s).replace(/\D/g,'');
 const date=s=>{let m=String(s).match(/([0-3]?\d)[.\-/\s]([01]?\d)[.\-/\s](20\d{2})/);return m?`${m[1].padStart(2,'0')}.${m[2].padStart(2,'0')}.${m[3]}`:''};
 function grade(s){let u=String(s??'').toUpperCase().replace(/[^A-Z0-9]+/g,' ');let m=u.match(/H\s*V\s*L\s*P\s*(\d{2,3})/);if(m)return`HVLP-${m[1]}`;m=u.match(/H\s*L\s*P\s*(\d{2,3})/);return m?`HLP-${m[1]}`:''}
 function tare(s){s=String(s).toLowerCase();if(/уникуб|ibc|куб/.test(s))return'Уникуб';if(/боч|drum/.test(s))return'Бочка';if(/канистр/.test(s))return'Канистра';return''}
-function numVal(s){let v=Number(String(s).replace(',','.'));return Number.isFinite(v)?v:null}
+function numVal(s){
+  let x=String(s??'').trim().replace(/[ОO]/g,'0').replace(/[Il|]/g,'1').replace(',','.').replace(/[^0-9.]/g,'');
+  if((x.match(/\./g)||[]).length>1)return null;
+  let v=Number(x);return Number.isFinite(v)?v:null;
+}
+function section(text,name,next){
+  let raw=String(text||''),i=raw.indexOf(name);if(i<0)return'';let start=i+name.length,end=next?raw.indexOf(next,start):-1;return raw.slice(start,end>=0?end:raw.length);
+}
 function net(text,expected){
   const raw=String(text||'');
-  const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const expectedNum=Number(expected)||0;
-  const closeLimit=Math.max(1.5,expectedNum*0.015);
-  const valRe=/(\d{1,4}(?:[.,]\d+)?)/g;
-  const isGross=s=>/(gross|брутто|brutto)/i.test(s);
-  const isNet=s=>/(?:\bnet(?:to)?\b|нетто|вес\s*нетто)/i.test(s);
-  let explicit=[];
-  for(let i=0;i<lines.length;i++){
-    let context=[lines[i-1]||'',lines[i],lines[i+1]||''].join(' ');
-    if(!isNet(context)||isGross(lines[i]))continue;
-    for(const m of context.matchAll(valRe)){
-      let v=numVal(m[1]);
-      if(v!=null&&v>0&&v<1500)explicit.push(v);
+  const closeLimit=Math.max(1.5,expectedNum*0.02);
+  const right=section(raw,'--- BOTTOM RIGHT WEIGHT ---','--- OCR SCORE ---');
+  const bottomBlock=section(raw,'--- BOTTOM BLOCK ---','--- BOTTOM RIGHT WEIGHT ---');
+  const bottomAuto=section(raw,'--- BOTTOM AUTO ---','--- BOTTOM BLOCK ---');
+  const zones=[right,bottomBlock,bottomAuto,raw].filter(Boolean);
+  const netWord=/(?:\bnet(?:to)?\b|нетто|вес\s*нетто)/i;
+  const grossWord=/(?:gross|брутто|brutto)/i;
+  const volWord=/(?:\bvol\b|volume|объ[её]м)/i;
+  const token='([0-9OОIl|]{2,4}(?:[.,][0-9OОIl|]{1,2})?)';
+
+  // 1. Самый надёжный вариант: число непосредственно после Net/Нетто и единица kg/кг.
+  for(const z of zones){
+    let re=new RegExp('(?:net(?:to)?|нетто|вес\\s*нетто)[^0-9OОIl|]{0,20}'+token+'\\s*(?:kg|кг)','i');
+    let m=z.match(re);if(m){let v=numVal(m[1]);if(v!=null&&v>=10&&v<=1100)return v}
+  }
+
+  // 2. Если OCR развалил подписи и цифры по строкам, берём все значения с kg/кг из нижней зоны.
+  // Ожидаемая норма из справочника здесь используется только для выбора кандидата, а не подставляется вместо OCR.
+  let kg=[];
+  for(const z of zones.slice(0,3)){
+    const lines=z.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    for(let i=0;i<lines.length;i++){
+      let line=lines[i];
+      for(const m of line.matchAll(new RegExp(token+'\\s*(?:kg|кг)\\b','ig'))){
+        let v=numVal(m[1]);if(v==null||v<10||v>1100)continue;
+        let before=line.slice(0,m.index||0),after=line.slice((m.index||0)+m[0].length);
+        let score=0;
+        if(netWord.test(before)||netWord.test(lines[i-1]||''))score+=80;
+        if(grossWord.test(before)||grossWord.test(lines[i-1]||''))score-=60;
+        if(volWord.test(before)||volWord.test(after))score-=80;
+        if(expectedNum)score+=Math.max(0,60-Math.abs(v-expectedNum));
+        kg.push({v,score});
+      }
     }
   }
-  if(explicit.length){
-    let near=explicit.sort((a,b)=>Math.abs(a-expectedNum)-Math.abs(b-expectedNum))[0];
-    if(expectedNum&&Math.abs(near-expectedNum)<=closeLimit*3)return near;
-    let plausible=explicit.find(v=>v>=10&&v<=1000);
-    if(plausible!=null)return plausible;
+  if(kg.length){kg.sort((a,b)=>b.score-a.score||Math.abs(a.v-expectedNum)-Math.abs(b.v-expectedNum));let best=kg[0];if(best.score>0||!expectedNum)return best.v}
+
+  // 3. Net распознан, но kg потерялся. Берём первое правдоподобное число после Net, но не после Gross/Vol.
+  for(const z of zones){
+    let m=z.match(netWord);if(!m)continue;
+    let tail=z.slice((m.index||0)+m[0].length, (m.index||0)+m[0].length+35);
+    let stop=tail.search(/(?:gross|брутто|\bvol\b|volume|объ[её]м)/i);if(stop>=0)tail=tail.slice(0,stop);
+    let tm=tail.match(new RegExp(token,'i'));if(tm){let v=numVal(tm[1]);if(v!=null&&v>=10&&v<=1100)return v}
   }
-  // Запасной вариант: ищем число с kg/кг, близкое к норме. Это безопаснее, чем принять GROSS за NET.
-  let kgVals=[];
-  for(const line of lines){
-    if(isGross(line))continue;
-    for(const m of line.matchAll(/(\d{1,4}(?:[.,]\d+)?)\s*(?:kg|кг)\b/ig)){
-      let v=numVal(m[1]);if(v!=null)kgVals.push(v);
-    }
+
+  // 4. Последний безопасный вариант: в нижней зоне есть число, очень близкое к норме.
+  if(expectedNum){
+    let vals=[];
+    for(const z of zones.slice(0,3))for(const m of z.matchAll(new RegExp('(?<![0-9OОIl|])'+token+'(?![0-9OОIl|])','ig'))){let v=numVal(m[1]);if(v!=null&&v>=10&&v<=1100)vals.push(v)}
+    vals.sort((a,b)=>Math.abs(a-expectedNum)-Math.abs(b-expectedNum));
+    if(vals.length&&Math.abs(vals[0]-expectedNum)<=closeLimit)return vals[0];
   }
-  if(expectedNum&&kgVals.length){
-    let near=kgVals.sort((a,b)=>Math.abs(a-expectedNum)-Math.abs(b-expectedNum))[0];
-    if(Math.abs(near-expectedNum)<=closeLimit*3)return near;
-  }
-  // Последний безопасный вариант: само ожидаемое значение присутствует в OCR, но без единицы измерения.
-  let all=[...raw.matchAll(/(?<!\d)(\d{1,4}(?:[.,]\d+)?)(?!\d)/g)].map(x=>numVal(x[1])).filter(v=>v!=null);
-  if(expectedNum){let near=all.sort((a,b)=>Math.abs(a-expectedNum)-Math.abs(b-expectedNum))[0];if(near!=null&&Math.abs(near-expectedNum)<=closeLimit)return near}
   return null;
 }
 function infer(v){if(v==null)return'';if(v>=15&&v<=30)return'Канистра';if(v>=150&&v<=250)return'Бочка';if(v>=800&&v<=950)return'Уникуб';return''}
 function findBatch(text,sap,expected){
   const raw=String(text||'');
-  let m=raw.match(/(?:партия|парт\.?|batch|lot|номер\s*партии)\s*[:№#-]*\s*([0-9OОIL|S\s.-]{8,24})/i);
-  if(m){let d=digits(m[1]).slice(0,14);if(d.length>=8&&d!==digits(sap))return d}
-  // Ищем ожидаемый номер даже если OCR вставил пробелы/дефисы между цифрами.
+  const bottom=section(raw,'--- BOTTOM AUTO ---','--- BOTTOM BLOCK ---')+'\n'+section(raw,'--- BOTTOM BLOCK ---','--- BOTTOM RIGHT WEIGHT ---');
+  const sources=[bottom,raw];
+  for(const src of sources){
+    let m=src.match(/(?:партия|парт\.?|batch|lot|номер\s*партии)\s*[:№#-]*\s*([0-9OОIL|S\s.-]{8,24})/i);
+    if(m){let d=digits(m[1]).slice(0,14);if(d.length>=8&&d!==digits(sap))return d}
+  }
   const exp=digits(expected),sp=exp.split('').join('[^0-9OОIL|S]{0,2}');
-  try{let mm=raw.match(new RegExp(sp,'i'));if(mm)return exp}catch{}
-  // Ищем длинные числовые кандидаты и не принимаем SAP за партию.
-  const candidates=[...raw.matchAll(/[0-9OОIL|S]{9,14}/g)].map(x=>digits(x[0])).filter(x=>x&&x!==digits(sap));
+  for(const src of sources){try{let mm=src.match(new RegExp(sp,'i'));if(mm)return exp}catch{}}
+  const candidates=[...bottom.matchAll(/[0-9OОIL|S]{9,14}/g)].map(x=>digits(x[0])).filter(x=>x&&x!==digits(sap));
   if(candidates.includes(exp))return exp;
   return '';
 }
@@ -72,7 +98,6 @@ function analyze(text,t,p){
     ['Вес нетто',n==null?'':n+' кг',(p?.normKg??'—')+' кг',n!=null&&p&&Math.abs(n-p.normKg)<=Math.max(.6,Number(p.normKg)*.005)],
     ['Тара',tr,p?tare(p.tare):'—',!!tr&&p&&tr===tare(p.tare)]
   ];
-  // На основной и дополнительной этикетках SAP не проверяем. На паллетной оставляем как есть.
   let rows=type==='Паллетная'?base:base.filter(r=>r[0]!=='SAP');
   let missing=rows.some(r=>!r[1]),bad=rows.some(r=>r[1]&&!r[3]);
   let overall=bad?'НЕСООТВЕТСТВИЕ':missing?'НУЖНА ПОВТОРНАЯ ПРОВЕРКА':'СООТВЕТСТВУЕТ';
