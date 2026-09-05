@@ -125,6 +125,10 @@ public class MainActivity extends AppCompatActivity {
         return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
     }
 
+    private Bitmap enlarge(Bitmap src, float factor) {
+        return Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth()*factor)), Math.max(1, Math.round(src.getHeight()*factor)), true);
+    }
+
     private String recognizePass(TessBaseAPI api, Bitmap bmp, int psm) {
         api.setPageSegMode(psm);
         api.setImage(bmp);
@@ -147,8 +151,32 @@ public class MainActivity extends AppCompatActivity {
         return score;
     }
 
+    private String focusedText(TessBaseAPI api, Bitmap src, float x0, float y0, float x1, float y1, int psm, float scale) {
+        int x=Math.max(0,Math.min(src.getWidth()-1,Math.round(src.getWidth()*x0)));
+        int y=Math.max(0,Math.min(src.getHeight()-1,Math.round(src.getHeight()*y0)));
+        int r=Math.max(x+1,Math.min(src.getWidth(),Math.round(src.getWidth()*x1)));
+        int b=Math.max(y+1,Math.min(src.getHeight(),Math.round(src.getHeight()*y1)));
+        Bitmap crop=Bitmap.createBitmap(src,x,y,r-x,b-y);
+        Bitmap work=scale>1.01f?enlarge(crop,scale):crop;
+        String out=recognizePass(api,work,psm);
+        if(work!=crop&&!work.isRecycled())work.recycle();
+        if(!crop.isRecycled())crop.recycle();
+        return out;
+    }
+
+    private String digitsPass(TessBaseAPI api, Bitmap src, float x0, float y0, float x1, float y1) {
+        String out;
+        try {
+            api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "0123456789");
+            out=focusedText(api,src,x0,y0,x1,y1,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.7f);
+        } finally {
+            api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "");
+        }
+        return out;
+    }
+
     private final class OcrBridge {
-        @JavascriptInterface public void recognize(String id, String dataUrl) {
+        @JavascriptInterface public void recognize(String id, String dataUrl, String labelType) {
             ocrExecutor.submit(() -> {
                 boolean ok=false; String payload; TessBaseAPI api=null;
                 try {
@@ -158,8 +186,8 @@ public class MainActivity extends AppCompatActivity {
                     Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
                     if (bmp==null) throw new IllegalArgumentException("Не удалось декодировать изображение");
                     int max=Math.max(bmp.getWidth(),bmp.getHeight());
-                    if(max>2600){
-                        float k=2600f/max;
+                    if(max>3000){
+                        float k=3000f/max;
                         bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true);
                     }
                     api=new TessBaseAPI();
@@ -177,39 +205,26 @@ public class MainActivity extends AppCompatActivity {
                     int blockScore=scoreText(block);
                     if(blockScore>bestScore){ best=block; bestScore=blockScore; }
 
-                    int stripY=(int)(bestBmp.getHeight()*0.68);
-                    int stripH=bestBmp.getHeight()-stripY;
-                    String bottomAuto="";
-                    String bottomBlock="";
-                    String bottomRight="";
-                    if(stripH>50){
-                        Bitmap strip=Bitmap.createBitmap(bestBmp,0,stripY,bestBmp.getWidth(),stripH);
-                        bottomAuto=recognizePass(api,strip,TessBaseAPI.PageSegMode.PSM_AUTO);
-                        bottomBlock=recognizePass(api,strip,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
-                        int rightX=(int)(strip.getWidth()*0.42);
-                        int rightW=strip.getWidth()-rightX;
-                        if(rightW>50){
-                            Bitmap right=Bitmap.createBitmap(strip,rightX,0,rightW,strip.getHeight());
-                            bottomRight=recognizePass(api,right,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
-                            right.recycle();
-                        }
-                        strip.recycle();
-                    }
+                    String titleFocus=focusedText(api,bestBmp,0.02f,0.10f,0.98f,0.42f,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.45f);
+                    String bottomFocus=focusedText(api,bestBmp,0.00f,0.68f,1.00f,1.00f,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.55f);
+                    String weightFocus=focusedText(api,bestBmp,0.42f,0.72f,0.90f,0.99f,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,2.05f);
+                    String weightLine=focusedText(api,bestBmp,0.38f,0.78f,0.92f,0.99f,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,2.2f);
 
-                    // Отдельный проход только по цифрам. Нужен прежде всего для SAP на паллетной этикетке.
-                    String digitsOnly="";
-                    try {
-                        api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "0123456789");
-                        digitsOnly=recognizePass(api,bestBmp,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
-                    } finally {
-                        api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "");
+                    String sapDigits="";
+                    if("Паллетная".equals(labelType)){
+                        sapDigits += digitsPass(api,bestBmp,0f,0f,1f,1f);
+                        sapDigits += "\n"+digitsPass(api,bestBmp,0f,0f,1f,0.55f);
+                        sapDigits += "\n"+digitsPass(api,bestBmp,0f,0.45f,1f,1f);
+                        sapDigits += "\n"+digitsPass(api,bestBmp,0f,0f,0.55f,1f);
+                        sapDigits += "\n"+digitsPass(api,bestBmp,0.45f,0f,1f,1f);
                     }
 
                     payload=best+
-                            "\n--- BOTTOM AUTO ---\n"+bottomAuto+
-                            "\n--- BOTTOM BLOCK ---\n"+bottomBlock+
-                            "\n--- BOTTOM RIGHT WEIGHT ---\n"+bottomRight+
-                            "\n--- DIGITS ONLY ---\n"+digitsOnly+
+                            "\n--- TITLE FOCUS ---\n"+titleFocus+
+                            "\n--- BOTTOM FOCUS ---\n"+bottomFocus+
+                            "\n--- WEIGHT FOCUS ---\n"+weightFocus+
+                            "\n--- WEIGHT LINE ---\n"+weightLine+
+                            "\n--- SAP DIGITS ---\n"+sapDigits+
                             "\n--- OCR SCORE ---\n"+bestScore;
                     ok=true;
                     for(Bitmap v: variants) if(v!=bmp && v!=bestBmp && !v.isRecycled()) v.recycle();
