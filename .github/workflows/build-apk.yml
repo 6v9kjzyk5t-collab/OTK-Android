@@ -23,13 +23,22 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Install OCR language data
+      - name: Prepare official PaddleOCR Android SDK
         run: |
-          sudo apt-get update
-          sudo apt-get install -y tesseract-ocr-eng tesseract-ocr-rus
-          mkdir -p app/src/main/assets/tessdata
-          cp /usr/share/tesseract-ocr/5/tessdata/eng.traineddata app/src/main/assets/tessdata/
-          cp /usr/share/tesseract-ocr/5/tessdata/rus.traineddata app/src/main/assets/tessdata/
+          rm -rf /tmp/PaddleOCR
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/PaddlePaddle/PaddleOCR.git /tmp/PaddleOCR
+          git -C /tmp/PaddleOCR sparse-checkout set deploy/ppocr-android/ppocr-sdk/src/main/java
+          mkdir -p ppocr-sdk/src/main
+          rm -rf ppocr-sdk/src/main/java
+          cp -R /tmp/PaddleOCR/deploy/ppocr-android/ppocr-sdk/src/main/java ppocr-sdk/src/main/
+
+      - name: Download local ONNX OCR models
+        run: |
+          mkdir -p ppocr-sdk/src/main/assets/models/det ppocr-sdk/src/main/assets/models/rec
+          curl -fL --retry 4 --retry-delay 3 'https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx?download=true' -o ppocr-sdk/src/main/assets/models/det/inference.onnx
+          curl -fL --retry 4 --retry-delay 3 'https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx?download=true' -o ppocr-sdk/src/main/assets/models/rec/inference.onnx
+          curl -fL --retry 4 --retry-delay 3 'https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml?download=true' -o ppocr-sdk/src/main/assets/models/rec/inference.yml
+          ls -lh ppocr-sdk/src/main/assets/models/det ppocr-sdk/src/main/assets/models/rec
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
@@ -37,6 +46,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: OTK-Mobile-debug
+          name: OTK-Mobile-v2-PaddleOCR-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

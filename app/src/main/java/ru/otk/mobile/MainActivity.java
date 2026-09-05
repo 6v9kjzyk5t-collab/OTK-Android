@@ -5,9 +5,6 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
@@ -28,22 +25,14 @@ import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
-import com.googlecode.tesseract.android.TessBaseAPI;
 import org.json.JSONObject;
-
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri;
-    private final ExecutorService ocrExecutor = Executors.newSingleThreadExecutor();
+    private PaddleOcrEngine paddleOcr;
 
     private final ActivityResultLauncher<Intent> chooserLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -62,7 +51,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        ensureTessData();
+        paddleOcr = new PaddleOcrEngine(this);
         webView = findViewById(R.id.webview);
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -70,6 +59,7 @@ public class MainActivity extends AppCompatActivity {
         ws.setAllowFileAccess(true);
         ws.setAllowContentAccess(true);
         webView.addJavascriptInterface(new OcrBridge(), "AndroidOCR");
+
         WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
         webView.setWebViewClient(new WebViewClient() {
@@ -106,131 +96,27 @@ public class MainActivity extends AppCompatActivity {
         catch (ActivityNotFoundException e) { fileCallback.onReceiveValue(null); fileCallback=null; }
     }
 
-    private void ensureTessData() {
-        File tess = new File(getFilesDir(), "tessdata"); tess.mkdirs();
-        copyAsset("tessdata/eng.traineddata", new File(tess, "eng.traineddata"));
-        copyAsset("tessdata/rus.traineddata", new File(tess, "rus.traineddata"));
-    }
-
-    private void copyAsset(String asset, File dest) {
-        if (dest.exists() && dest.length() > 100000) return;
-        try (InputStream in=getAssets().open(asset); FileOutputStream out=new FileOutputStream(dest)) {
-            byte[] buf=new byte[65536]; int n; while((n=in.read(buf))>0) out.write(buf,0,n);
-        } catch (Exception e) { throw new RuntimeException("Не удалось подготовить OCR: "+asset,e); }
-    }
-
-    private Bitmap rotate(Bitmap src, float deg) {
-        if (deg == 0) return src;
-        Matrix m = new Matrix(); m.postRotate(deg);
-        return Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
-    }
-
-    private Bitmap enlarge(Bitmap src, float factor) {
-        return Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth()*factor)), Math.max(1, Math.round(src.getHeight()*factor)), true);
-    }
-
-    private String recognizePass(TessBaseAPI api, Bitmap bmp, int psm) {
-        api.setPageSegMode(psm);
-        api.setImage(bmp);
-        String s = api.getUTF8Text();
-        return s == null ? "" : s;
-    }
-
-    private int scoreText(String s) {
-        if (s == null) return 0;
-        String u = s.toUpperCase(Locale.ROOT);
-        int score = Math.min(s.length(), 400);
-        if (Pattern.compile("[0-9]{8,14}").matcher(u).find()) score += 250;
-        if (u.contains("SAP")) score += 150;
-        if (u.contains("HLP") || u.contains("HVLP")) score += 180;
-        if (u.contains("NET") || u.contains("НЕТТО")) score += 220;
-        if (u.contains("GROSS") || u.contains("БРУТТО")) score += 80;
-        if (u.contains("VOL") || u.contains("ОБЪЕМ")) score += 80;
-        if (u.contains("ПАРТ") || u.contains("BATCH")) score += 150;
-        if (Pattern.compile("[0-3]?[0-9][./-][01]?[0-9][./-]20[0-9]{2}").matcher(u).find()) score += 180;
-        return score;
-    }
-
-    private String focusedText(TessBaseAPI api, Bitmap src, float x0, float y0, float x1, float y1, int psm, float scale) {
-        int x=Math.max(0,Math.min(src.getWidth()-1,Math.round(src.getWidth()*x0)));
-        int y=Math.max(0,Math.min(src.getHeight()-1,Math.round(src.getHeight()*y0)));
-        int r=Math.max(x+1,Math.min(src.getWidth(),Math.round(src.getWidth()*x1)));
-        int b=Math.max(y+1,Math.min(src.getHeight(),Math.round(src.getHeight()*y1)));
-        Bitmap crop=Bitmap.createBitmap(src,x,y,r-x,b-y);
-        Bitmap work=scale>1.01f?enlarge(crop,scale):crop;
-        String out=recognizePass(api,work,psm);
-        if(work!=crop&&!work.isRecycled())work.recycle();
-        if(!crop.isRecycled())crop.recycle();
-        return out;
-    }
-
-    // Без setVariable/whitelist: на части сборок Tesseract4Android этот JNI-вызов падает с "Method not found".
-    // Цифры отфильтровываются позже в JavaScript, поэтому отдельный whitelist здесь не нужен.
-    private String digitsPass(TessBaseAPI api, Bitmap src, float x0, float y0, float x1, float y1) {
-        return focusedText(api,src,x0,y0,x1,y1,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.7f);
-    }
-
     private final class OcrBridge {
         @JavascriptInterface public void recognize(String id, String dataUrl, String labelType) {
-            ocrExecutor.submit(() -> {
-                boolean ok=false; String payload; TessBaseAPI api=null;
-                try {
-                    int comma=dataUrl.indexOf(',');
-                    String b64=comma>=0?dataUrl.substring(comma+1):dataUrl;
-                    byte[] bytes=Base64.decode(b64, Base64.DEFAULT);
-                    Bitmap bmp=BitmapFactory.decodeByteArray(bytes,0,bytes.length);
-                    if (bmp==null) throw new IllegalArgumentException("Не удалось декодировать изображение");
-                    int max=Math.max(bmp.getWidth(),bmp.getHeight());
-                    if(max>3000){
-                        float k=3000f/max;
-                        bmp=Bitmap.createScaledBitmap(bmp,Math.round(bmp.getWidth()*k),Math.round(bmp.getHeight()*k),true);
+            try {
+                int comma=dataUrl.indexOf(',');
+                String b64=comma>=0?dataUrl.substring(comma+1):dataUrl;
+                byte[] bytes=Base64.decode(b64, Base64.DEFAULT);
+                paddleOcr.recognize(bytes, new PaddleOcrEngine.Callback() {
+                    @Override public void onResult(boolean ok, String payload) {
+                        runOnUiThread(() -> {
+                            String js="window.onNativeOcrResult("+JSONObject.quote(id)+","+(ok?"true":"false")+","+JSONObject.quote(payload)+")";
+                            webView.evaluateJavascript(js,null);
+                        });
                     }
-                    api=new TessBaseAPI();
-                    if(!api.init(getFilesDir().getAbsolutePath(),"rus+eng")) throw new IllegalStateException("Tesseract не инициализирован");
-
-                    Bitmap[] variants = new Bitmap[]{bmp, rotate(bmp,90), rotate(bmp,270)};
-                    String best=""; Bitmap bestBmp=bmp; int bestScore=-1;
-                    for(Bitmap v: variants){
-                        String t = recognizePass(api,v,TessBaseAPI.PageSegMode.PSM_AUTO);
-                        int sc = scoreText(t);
-                        if(sc>bestScore){ bestScore=sc; best=t; bestBmp=v; }
-                    }
-
-                    String block = recognizePass(api,bestBmp,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
-                    int blockScore=scoreText(block);
-                    if(blockScore>bestScore){ best=block; bestScore=blockScore; }
-
-                    String titleFocus=focusedText(api,bestBmp,0.02f,0.10f,0.98f,0.42f,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.45f);
-                    String bottomFocus=focusedText(api,bestBmp,0.00f,0.68f,1.00f,1.00f,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.55f);
-                    String weightFocus=focusedText(api,bestBmp,0.42f,0.72f,0.90f,0.99f,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,2.05f);
-                    String weightLine=focusedText(api,bestBmp,0.38f,0.78f,0.92f,0.99f,TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK,2.2f);
-
-                    String sapDigits="";
-                    if("Паллетная".equals(labelType)){
-                        sapDigits += digitsPass(api,bestBmp,0f,0f,1f,1f);
-                        sapDigits += "\n"+digitsPass(api,bestBmp,0f,0f,1f,0.55f);
-                        sapDigits += "\n"+digitsPass(api,bestBmp,0f,0.45f,1f,1f);
-                        sapDigits += "\n"+digitsPass(api,bestBmp,0f,0f,0.55f,1f);
-                        sapDigits += "\n"+digitsPass(api,bestBmp,0.45f,0f,1f,1f);
-                    }
-
-                    payload=best+
-                            "\n--- TITLE FOCUS ---\n"+titleFocus+
-                            "\n--- BOTTOM FOCUS ---\n"+bottomFocus+
-                            "\n--- WEIGHT FOCUS ---\n"+weightFocus+
-                            "\n--- WEIGHT LINE ---\n"+weightLine+
-                            "\n--- SAP DIGITS ---\n"+sapDigits+
-                            "\n--- OCR SCORE ---\n"+bestScore;
-                    ok=true;
-                    for(Bitmap v: variants) if(v!=bmp && v!=bestBmp && !v.isRecycled()) v.recycle();
-                } catch(Exception e){ payload=e.getMessage()==null?e.toString():e.getMessage(); }
-                finally { if(api!=null) api.recycle(); }
-                final boolean fOk=ok; final String fPayload=payload;
-                runOnUiThread(() -> webView.evaluateJavascript("window.onNativeOcrResult("+JSONObject.quote(id)+","+(fOk?"true":"false")+","+JSONObject.quote(fPayload)+")",null));
-            });
+                });
+            } catch (Throwable e) {
+                String msg=e.getMessage()==null?e.toString():e.getMessage();
+                runOnUiThread(() -> webView.evaluateJavascript("window.onNativeOcrResult("+JSONObject.quote(id)+",false,"+JSONObject.quote(msg)+")",null));
+            }
         }
     }
 
     @Override public void onBackPressed() { if(webView!=null && webView.canGoBack()) webView.goBack(); else super.onBackPressed(); }
-    @Override protected void onDestroy() { ocrExecutor.shutdownNow(); if(webView!=null) webView.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if(paddleOcr!=null)paddleOcr.close(); if(webView!=null)webView.destroy(); super.onDestroy(); }
 }
