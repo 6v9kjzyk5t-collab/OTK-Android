@@ -8,49 +8,65 @@
 </head>
 <body>
 <header>
-  <b>ОТК • Контроль этикеток</b>
+  <div>
+    <b>ОТК • Контроль этикеток</b>
+    <div id="headerSub" class="header-sub">Сводка</div>
+  </div>
   <button id="openCatalog" class="header-btn">Справочник</button>
 </header>
+
 <main>
-<section>
-  <h2>Проверка</h2>
-  <label>Партия</label>
-  <select id="target"></select>
-  <div id="batchMeta"></div>
-  <div id="honestNotice"></div>
-  <div class="types">
-    <button data-t="Основная" class="active">Основная</button>
-    <button data-t="Дополнительная">Дополнительная</button>
-    <button data-t="Паллетная">Паллетная</button>
-  </div>
-  <input id="photo" type="file" accept="image/*" capture="environment" hidden>
-  <button id="scan">Сфотографировать / выбрать</button>
-  <div id="status"></div>
-  <div id="result"></div>
-  <button id="markInspected" class="inspect-btn" disabled>Партия осмотрена</button>
-  <div id="inspectionHint" class="muted"></div>
-</section>
+  <section id="screenSummary" class="screen active">
+    <h2>Сводка на сегодня</h2>
+    <div id="todayLabel" class="day-label"></div>
+    <div class="entry">
+      <input id="newSap" inputmode="numeric" placeholder="SAP">
+      <div id="sapInfo" class="sap-info"></div>
+      <input id="newBatch" inputmode="numeric" placeholder="Партия">
+      <input id="newDate" placeholder="Дата продукции, например 05.09.2026">
+      <input id="newQty" inputmode="numeric" placeholder="Количество">
+      <button id="addBatch">Добавить партию</button>
+      <div id="entryMsg" class="muted"></div>
+    </div>
+    <div id="todaySummary"></div>
+    <div id="carryover"></div>
+  </section>
 
-<section>
-  <h2>Сводка</h2>
-  <div class="entry">
-    <input id="newSap" inputmode="numeric" placeholder="SAP">
-    <div id="sapInfo" class="sap-info"></div>
-    <input id="newBatch" inputmode="numeric" placeholder="Партия">
-    <input id="newDate" placeholder="Дата продукции, например 04.09.2026">
-    <input id="newQty" inputmode="numeric" placeholder="Количество">
-    <button id="addBatch">Добавить партию</button>
-    <div id="entryMsg" class="muted"></div>
-  </div>
-  <div id="summary"></div>
-</section>
+  <section id="screenCheck" class="screen">
+    <h2>Проверка этикеток</h2>
+    <label>Партия из сегодняшней сводки</label>
+    <select id="target"></select>
+    <div id="batchMeta"></div>
+    <div id="honestNotice"></div>
+    <div class="types">
+      <button data-t="Основная" class="active">Основная</button>
+      <button data-t="Дополнительная">Дополнительная</button>
+      <button data-t="Паллетная">Паллетная</button>
+    </div>
+    <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+    <button id="scan">Сфотографировать / выбрать</button>
+    <div id="status"></div>
+    <div id="result"></div>
+    <button id="markInspected" class="inspect-btn" disabled>Партия осмотрена</button>
+    <div id="inspectionHint" class="muted"></div>
+  </section>
 
-<section>
-  <h2>История осмотров</h2>
-  <div class="muted history-note">История разделена по фактической дате осмотра. Для каждого типа этикетки сохраняются дата и время сканирования, соответствия и отклонения.</div>
-  <div id="history"></div>
-</section>
+  <section id="screenHistory" class="screen">
+    <h2>История осмотров</h2>
+    <div class="history-toolbar">
+      <button class="filter-btn active" data-filter="all">Все</button>
+      <button class="filter-btn" data-filter="bad">Только отклонения</button>
+    </div>
+    <div id="exportStatus" class="muted"></div>
+    <div id="history"></div>
+  </section>
 </main>
+
+<nav class="bottom-nav">
+  <button data-screen="summary" class="active"><span class="nav-icon">≡</span><span>Сводка</span></button>
+  <button data-screen="check"><span class="nav-icon">⌕</span><span>Проверка</span></button>
+  <button data-screen="history"><span class="nav-icon">◷</span><span>История</span></button>
+</nav>
 
 <div id="catalogModal" class="modal">
   <div class="modal-panel">
