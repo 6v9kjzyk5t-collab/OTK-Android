@@ -1,1 +1,68 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="styles.css"><title>ОТК Mobile</title></head><body><header><b>ОТК • Контроль этикеток</b></header><main><section><h2>Проверка</h2><label>Партия</label><select id="target"></select><div class="types"><button data-t="Основная" class="active">Основная</button><button data-t="Дополнительная">Дополнительная</button><button data-t="Паллетная">Паллетная</button></div><input id="photo" type="file" accept="image/*" capture="environment" hidden><button id="scan">Сфотографировать / выбрать</button><div id="status"></div><div id="result"></div></section><section><h2>Сводка</h2><div class="entry"><input id="newSap" inputmode="numeric" placeholder="SAP"><input id="newBatch" inputmode="numeric" placeholder="Партия"><input id="newDate" placeholder="Дата, например 04.09.2026"><input id="newQty" inputmode="numeric" placeholder="Количество"><button id="addBatch">Добавить партию</button><div id="entryMsg" class="muted"></div></div><div id="summary"></div></section></main><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="styles.css">
+<title>ОТК Mobile</title>
+</head>
+<body>
+<header>
+  <b>ОТК • Контроль этикеток</b>
+  <button id="openCatalog" class="header-btn">Справочник</button>
+</header>
+<main>
+<section>
+  <h2>Проверка</h2>
+  <label>Партия</label>
+  <select id="target"></select>
+  <div id="batchMeta"></div>
+  <div id="honestNotice"></div>
+  <div class="types">
+    <button data-t="Основная" class="active">Основная</button>
+    <button data-t="Дополнительная">Дополнительная</button>
+    <button data-t="Паллетная">Паллетная</button>
+  </div>
+  <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+  <button id="scan">Сфотографировать / выбрать</button>
+  <div id="status"></div>
+  <div id="result"></div>
+  <button id="markInspected" class="inspect-btn" disabled>Партия осмотрена</button>
+  <div id="inspectionHint" class="muted"></div>
+</section>
+
+<section>
+  <h2>Сводка</h2>
+  <div class="entry">
+    <input id="newSap" inputmode="numeric" placeholder="SAP">
+    <div id="sapInfo" class="sap-info"></div>
+    <input id="newBatch" inputmode="numeric" placeholder="Партия">
+    <input id="newDate" placeholder="Дата продукции, например 04.09.2026">
+    <input id="newQty" inputmode="numeric" placeholder="Количество">
+    <button id="addBatch">Добавить партию</button>
+    <div id="entryMsg" class="muted"></div>
+  </div>
+  <div id="summary"></div>
+</section>
+
+<section>
+  <h2>История осмотров</h2>
+  <div class="muted history-note">История разделена по фактической дате осмотра. Для каждого типа этикетки сохраняются дата и время сканирования, соответствия и отклонения.</div>
+  <div id="history"></div>
+</section>
+</main>
+
+<div id="catalogModal" class="modal">
+  <div class="modal-panel">
+    <div class="modal-head">
+      <div><b>Справочник продукции</b><div id="catalogCount" class="muted"></div></div>
+      <button id="closeCatalog" class="close-btn">×</button>
+    </div>
+    <input id="catalogSearch" placeholder="Поиск по SAP, наименованию или таре">
+    <div id="catalogList"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
