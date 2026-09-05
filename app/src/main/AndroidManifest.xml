@@ -4,8 +4,8 @@
     <application
         android:allowBackup="true"
         android:label="ОТК Контроль этикеток"
-        android:icon="@drawable/otk_app_icon"
-        android:roundIcon="@drawable/otk_app_icon"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.OTK"
         android:usesCleartextTraffic="false">
         <provider
