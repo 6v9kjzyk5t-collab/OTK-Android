@@ -164,15 +164,10 @@ public class MainActivity extends AppCompatActivity {
         return out;
     }
 
+    // Без setVariable/whitelist: на части сборок Tesseract4Android этот JNI-вызов падает с "Method not found".
+    // Цифры отфильтровываются позже в JavaScript, поэтому отдельный whitelist здесь не нужен.
     private String digitsPass(TessBaseAPI api, Bitmap src, float x0, float y0, float x1, float y1) {
-        String out;
-        try {
-            api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "0123456789");
-            out=focusedText(api,src,x0,y0,x1,y1,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.7f);
-        } finally {
-            api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "");
-        }
-        return out;
+        return focusedText(api,src,x0,y0,x1,y1,TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,1.7f);
     }
 
     private final class OcrBridge {
