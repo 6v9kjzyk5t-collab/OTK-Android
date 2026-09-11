@@ -11,8 +11,8 @@ android {
         applicationId "ru.otk.mobile"
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName "2.1-tabs"
+        versionCode 4
+        versionName "2.2-realdevice"
     }
 
     buildTypes {
@@ -27,6 +27,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
 }
 
 dependencies {
