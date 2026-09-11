@@ -2,6 +2,9 @@ package ru.otk.mobile
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
 import com.paddle.ocr.EngineConfig
 import com.paddle.ocr.PaddleOCR
 import com.paddle.ocr.PaddleOCRConfig
@@ -20,10 +23,18 @@ class PaddleOcrEngine(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var ocr: PaddleOCR? = null
 
+    private fun runtimeInfo(): String {
+        val abis = Build.SUPPORTED_ABIS?.joinToString(",") ?: "unknown"
+        val pageSize = try { Os.sysconf(OsConstants._SC_PAGESIZE) } catch (_: Throwable) { -1L }
+        return "ABI=$abis; pageSize=$pageSize; Android=${Build.VERSION.SDK_INT}"
+    }
+
     private suspend fun engine(): PaddleOCR {
         ocr?.let { return it }
         synchronized(this) { ocr?.let { return it } }
-        if (!OpenCVUtils.init(context)) throw IllegalStateException("OpenCV не инициализирован")
+        if (!OpenCVUtils.init(context)) {
+            throw IllegalStateException("OpenCV не инициализирован (${runtimeInfo()})")
+        }
         val created = PaddleOCR.create(
             context,
             PaddleOCRConfig(
@@ -73,7 +84,8 @@ class PaddleOcrEngine(private val context: Context) {
                     put("items", items)
                 }.toString())
             } catch (e: Throwable) {
-                callback.onResult(false, e.message ?: e.toString())
+                val message = (e.message ?: e.toString()) + " | " + runtimeInfo()
+                callback.onResult(false, message)
             }
         }
     }
