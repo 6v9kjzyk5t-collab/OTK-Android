@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,7 +23,16 @@ class PaddleOcrEngine(private val context: Context) {
     interface Callback { fun onResult(ok: Boolean, payload: String) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val engineMutex = Mutex()
     @Volatile private var ocr: PaddleOCR? = null
+
+    init {
+        // Загружаем OpenCV и модели заранее в фоне, чтобы первый скан не тратил
+        // время на инициализацию движка после выбора фотографии.
+        scope.launch {
+            try { engine() } catch (_: Throwable) { }
+        }
+    }
 
     private fun runtimeInfo(): String {
         val abis = Build.SUPPORTED_ABIS?.joinToString(",") ?: "unknown"
@@ -31,28 +42,32 @@ class PaddleOcrEngine(private val context: Context) {
 
     private suspend fun engine(): PaddleOCR {
         ocr?.let { return it }
-        synchronized(this) { ocr?.let { return it } }
-        if (!OpenCVUtils.init(context)) {
-            throw IllegalStateException("OpenCV не инициализирован (${runtimeInfo()})")
+        return engineMutex.withLock {
+            ocr?.let { return@withLock it }
+            if (!OpenCVUtils.init(context)) {
+                throw IllegalStateException("OpenCV не инициализирован (${runtimeInfo()})")
+            }
+            val created = PaddleOCR.create(
+                context,
+                PaddleOCRConfig(
+                    detLimitSideLen = 736,
+                    detLimitType = "min",
+                    detMaxSideLimit = 3000,
+                    detThresh = 0.25f,
+                    detBoxThresh = 0.45f,
+                    recScoreThresh = 0.15f,
+                    // Результат распознавания не меняется, но несколько строк
+                    // обрабатываются одним пакетом вместо строго по одной.
+                    recBatchSize = 4
+                ),
+                EngineConfig(numThreads = 4),
+                "models/det/inference.onnx",
+                "models/rec/inference.onnx",
+                "models/rec/inference.yml"
+            )
+            ocr = created
+            created
         }
-        val created = PaddleOCR.create(
-            context,
-            PaddleOCRConfig(
-                detLimitSideLen = 736,
-                detLimitType = "min",
-                detMaxSideLimit = 3000,
-                detThresh = 0.25f,
-                detBoxThresh = 0.45f,
-                recScoreThresh = 0.15f,
-                recBatchSize = 1
-            ),
-            EngineConfig(numThreads = 4),
-            "models/det/inference.onnx",
-            "models/rec/inference.onnx",
-            "models/rec/inference.yml"
-        )
-        synchronized(this) { if (ocr == null) ocr = created }
-        return ocr!!
     }
 
     fun recognize(bytes: ByteArray, callback: Callback) {
