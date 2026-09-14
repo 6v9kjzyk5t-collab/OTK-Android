@@ -1,0 +1,1 @@
+Product-name matching is normalized in app.js. Packaging suffixes (20/205/1000 L), common catalog abbreviations (Gazpr., Hydr.) and formatting differences must not create a false mismatch. SAP remains the source of the expected catalog position.
