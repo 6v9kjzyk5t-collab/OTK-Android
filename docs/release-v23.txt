@@ -1,0 +1,1 @@
+Version 2.3 focuses on normalized product-name matching and lower perceived OCR latency while leaving the catalog and label field rules intact.
