@@ -1,0 +1,1 @@
+Temporary implementation note for the v2.3 name matching and OCR latency fix.
