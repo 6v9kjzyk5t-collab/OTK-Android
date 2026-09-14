@@ -1,0 +1,1 @@
+OCR performance tuning should preserve recognition accuracy. Prefer background model warm-up and recognition batching before reducing detector resolution.
