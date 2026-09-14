@@ -11,8 +11,8 @@ android {
         applicationId "ru.otk.mobile"
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName "2.3-name-speed"
+        versionCode 6
+        versionName "2.4-name-match"
     }
 
     buildTypes {
