@@ -48,6 +48,23 @@ jobs:
           node --check app/src/main/assets/app.js
           node --check app/src/main/assets/name_match_patch.js
 
+      - name: Test product-name normalization
+        run: |
+          node <<'NODE'
+          global.window = global;
+          global.analyze = function(){};
+          require('./app/src/main/assets/name_match_patch.js');
+          const match = global.__otkProductMatchV2;
+          function ocr(text){ return { text, items:[{text, cy:0.25, x0:0.1}] }; }
+          const ok1 = match(ocr('Gazpromneft Cutoil GR 7'), {name:'СОЖ Gazpromneft Cutoil GR7 205л'});
+          if(!ok1.ok) throw new Error('Cutoil GR 7 must match Cutoil GR7 205л: '+JSON.stringify(ok1));
+          const bad1 = match(ocr('Gazpromneft Cutoil GR 8'), {name:'СОЖ Gazpromneft Cutoil GR7 205л'});
+          if(bad1.ok) throw new Error('Cutoil GR 8 must not match GR7: '+JSON.stringify(bad1));
+          const ok2 = match(ocr('Gazpromneft Hydraulic HLP-68'), {name:'Масло Gazpromneft Hydraulic HLP-68_ 205л'});
+          if(!ok2.ok) throw new Error('HLP-68 normalization failed: '+JSON.stringify(ok2));
+          console.log('Product matcher tests passed', ok1, bad1, ok2);
+          NODE
+
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
 
@@ -95,18 +112,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk OTK-Mobile-v2.3-name-speed.apk
+          cp app/build/outputs/apk/debug/app-debug.apk OTK-Mobile-v2.4-name-match.apk
           if gh release view otk-latest-test >/dev/null 2>&1; then
-            gh release upload otk-latest-test OTK-Mobile-v2.3-name-speed.apk --clobber
+            gh release upload otk-latest-test OTK-Mobile-v2.4-name-match.apk --clobber
           else
-            gh release create otk-latest-test OTK-Mobile-v2.3-name-speed.apk --target "$GITHUB_SHA" --title 'OTK Mobile — latest test' --notes 'Последняя тестовая сборка для реального Android-устройства.'
+            gh release create otk-latest-test OTK-Mobile-v2.4-name-match.apk --target "$GITHUB_SHA" --title 'OTK Mobile — latest test' --notes 'Последняя тестовая сборка для реального Android-устройства.'
           fi
 
       - name: Upload APK artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: OTK-Mobile-v2.3-name-speed-PaddleOCR-debug
+          name: OTK-Mobile-v2.4-name-match-PaddleOCR-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 1
