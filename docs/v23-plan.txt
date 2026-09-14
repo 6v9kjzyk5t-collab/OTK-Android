@@ -1,0 +1,1 @@
+1) Normalize product-name matching without rewriting catalog. 2) Warm up OCR engine in background. 3) Increase recognition batch size for speed without lowering detector resolution.
