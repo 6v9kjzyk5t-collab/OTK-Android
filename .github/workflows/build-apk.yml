@@ -43,8 +43,10 @@ jobs:
           curl -fL --retry 4 --retry-delay 3 'https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml?download=true' -o ppocr-sdk/src/main/assets/models/rec/inference.yml
           ls -lh ppocr-sdk/src/main/assets/models/det ppocr-sdk/src/main/assets/models/rec
 
-      - name: Check app.js syntax
-        run: node --check app/src/main/assets/app.js
+      - name: Check mobile JavaScript syntax
+        run: |
+          node --check app/src/main/assets/app.js
+          node --check app/src/main/assets/name_match_patch.js
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
@@ -93,18 +95,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk OTK-Mobile-v2.2-realdevice.apk
+          cp app/build/outputs/apk/debug/app-debug.apk OTK-Mobile-v2.3-name-speed.apk
           if gh release view otk-latest-test >/dev/null 2>&1; then
-            gh release upload otk-latest-test OTK-Mobile-v2.2-realdevice.apk --clobber
+            gh release upload otk-latest-test OTK-Mobile-v2.3-name-speed.apk --clobber
           else
-            gh release create otk-latest-test OTK-Mobile-v2.2-realdevice.apk --target "$GITHUB_SHA" --title 'OTK Mobile — latest test' --notes 'Последняя тестовая сборка для реального Android-устройства.'
+            gh release create otk-latest-test OTK-Mobile-v2.3-name-speed.apk --target "$GITHUB_SHA" --title 'OTK Mobile — latest test' --notes 'Последняя тестовая сборка для реального Android-устройства.'
           fi
 
       - name: Upload APK artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: OTK-Mobile-v2.2-realdevice-PaddleOCR-debug
+          name: OTK-Mobile-v2.3-name-speed-PaddleOCR-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 1
