@@ -14,8 +14,8 @@
   function stripPackaging(s){
     return String(s||'')
       .replace(/\([^)]*\d+(?:[.,]\d+)?[^)]*\)/g,' ')
-      .replace(/\b\d{1,4}(?:[.,]\d+)?\s*(?:Л|L|ЛИТР(?:А|ОВ)?)\b/gi,' ')
-      .replace(/\bКЛЧ\b/gi,' ')
+      .replace(/\d{1,4}(?:[.,]\d+)?\s*(?:Л|L|ЛИТР(?:А|ОВ)?)(?=$|[^A-ZА-Я0-9])/gi,' ')
+      .replace(/КЛЧ/gi,' ')
       .replace(/[_]+/g,' ')
       .replace(/\s+/g,' ')
       .trim();
@@ -34,10 +34,11 @@
       .replace(/ГАЗПРОМНЕФТЬ/g,' GAZPROMNEFT ')
       .replace(/GAZPROM\s*NEFT/g,' GAZPROMNEFT ')
       .replace(/GAZPR\.?/g,' GAZPROMNEFT ')
-      .replace(/\bГПН\b/g,' GAZPROMNEFT ')
+      .replace(/ГПН/g,' GAZPROMNEFT ')
       .replace(/\bGPN\b/g,' GAZPROMNEFT ')
       .replace(/HYDR\.?/g,' HYDRAULIC ')
-      .replace(/\b(?:МАСЛО|OIL|СОЖ|GAZPROMNEFT)\b/g,' ')
+      .replace(/(?:^|[^А-ЯA-Z0-9])(?:МАСЛО|СОЖ)(?=$|[^А-ЯA-Z0-9])/g,' ')
+      .replace(/\b(?:OIL|GAZPROMNEFT)\b/g,' ')
       .replace(/[^A-ZА-Я0-9]+/g,'');
     return u;
   }
