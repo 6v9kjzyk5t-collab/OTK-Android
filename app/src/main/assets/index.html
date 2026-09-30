@@ -6,7 +6,54 @@
 <link rel="stylesheet" href="styles.css">
 <title>ОТК Mobile</title>
 </head>
-<body>
+<body class="splash-open">
+
+<section id="startScreen" class="start-screen" aria-label="Стартовый экран">
+  <div class="start-decor start-decor-a"></div>
+  <div class="start-decor start-decor-b"></div>
+  <div class="start-decor start-decor-c"></div>
+
+  <div class="start-brand">
+    <div class="brand-mark" aria-hidden="true"><span></span><i></i></div>
+    <div class="brand-text">ГАЗПРОМ<br><b>НЕФТЬ</b></div>
+  </div>
+
+  <div class="start-center">
+    <div class="start-emblem" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
+    <div class="start-title">ОТК</div>
+    <div class="start-subtitle">Контроль фасованной<br>продукции</div>
+    <div class="start-description">Быстрая и надёжная проверка<br>данных на этикетках</div>
+    <button id="startApp" class="start-button">
+      <span>Начать проверку</span>
+      <span class="start-arrow">›</span>
+    </button>
+  </div>
+
+  <div class="plant-art" aria-hidden="true">
+    <svg viewBox="0 0 900 260" preserveAspectRatio="none">
+      <g fill="none" stroke="currentColor" stroke-width="3">
+        <path d="M40 225H860"/>
+        <path d="M70 225V170H150V225M82 170V148H138V170M98 148V132H122V148"/>
+        <path d="M180 225V125H265V225M196 125V98H248V125M209 98V78H235V98"/>
+        <path d="M300 225V165H390V225M314 165V145H376V165"/>
+        <path d="M430 225V96H490V225M440 96V64H480V96M455 64V28M445 42H465"/>
+        <path d="M535 225V135H625V225M548 135V114H612V135"/>
+        <path d="M665 225V75H725V225M675 75V47H715V75M690 47V18M680 31H700"/>
+        <path d="M760 225V154H840V225M774 154V134H826V154"/>
+        <path d="M150 205H180M265 190H300M390 182H430M490 173H535M625 187H665M725 200H760"/>
+        <path d="M150 205C165 180 175 180 180 190M265 190C280 164 292 165 300 182M390 182C407 153 421 154 430 173M490 173C507 150 525 153 535 187"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="start-footer">
+    <b>ГАЗПРОМ НЕФТЬ</b>
+    <span>ЭНЕРГИЯ В ДВИЖЕНИИ</span>
+  </div>
+</section>
+
 <header>
   <div>
     <b>ОТК • Контроль этикеток</b>
@@ -81,5 +128,12 @@
 
 <script src="app.js"></script>
 <script src="name_match_patch.js"></script>
+<script>
+document.getElementById('startApp').addEventListener('click',function(){
+  document.body.classList.remove('splash-open');
+  document.getElementById('startScreen').classList.add('start-screen-hidden');
+  window.scrollTo(0,0);
+});
+</script>
 </body>
 </html>
