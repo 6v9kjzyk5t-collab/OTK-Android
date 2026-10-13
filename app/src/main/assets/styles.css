@@ -705,3 +705,6 @@ pre{
 }
 
 /* CI rebuild after start-screen commits */
+
+/* Оригинальный знак Газпром нефть на стартовом экране */
+.start-brand-logo{display:block;width:172px;max-width:54vw;height:auto;object-fit:contain}
